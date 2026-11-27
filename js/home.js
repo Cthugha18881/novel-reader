@@ -236,7 +236,7 @@ function renderHomeCards() {
     grid.innerHTML = `<div class="home-empty">
       <div class="home-empty-icon" aria-hidden="true">📚</div>
       <b>ยังไม่มีนิยายบนชั้น</b>
-      <p>วางลิงก์ตอนแรกของนิยายที่อยากอ่าน หรือนำเข้าไฟล์ .txt / .epub ระบบจะแปลให้ทีละตอน</p>
+      <p>วางลิงก์ตอนแรกของนิยายที่อยากอ่าน หรือนำเข้าไฟล์ .txt / .epub / Word / PDF ระบบจะแปลให้ทีละตอน</p>
       <div class="home-empty-actions">
         <button class="btn btn-primary" onclick="openImportModal()">+ วางลิงก์ / นำเข้าไฟล์</button>
         ${hasActiveApiKey() ? '' : '<button class="btn" onclick="openSettingsModal(\'ai\')">ตั้งค่า AI ก่อน</button>'}

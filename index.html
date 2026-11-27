@@ -6,7 +6,7 @@
   <!-- ต้องเป็นสคริปต์แรก: ตั้ง Content-Security-Policy ก่อนโหลดอย่างอื่น -->
   <script src="js/hosted-config.js"></script>
   <script src="js/csp.js"></script>
-  <title>Dusktale v3.30.1</title>
+  <title>Dusktale v3.31.0</title>
   <meta name="description" content="อ่านและแปลนิยายจีนเป็นภาษาไทยด้วย AI พร้อมคลังศัพท์อัจฉริยะ">
   <meta name="theme-color" content="#222248">
   <link rel="manifest" href="manifest.webmanifest">
@@ -823,7 +823,7 @@
       </div>
       <div class="gloss-category-tabs" style="margin-bottom: 10px;">
         <button class="cat-tab-btn import-tab-btn active" data-mode="url" onclick="switchImportTab('url')">🔗 วางลิงก์</button>
-        <button class="cat-tab-btn import-tab-btn" data-mode="text" onclick="switchImportTab('text')">📄 วางข้อความ / ไฟล์ (.txt, .epub)</button>
+        <button class="cat-tab-btn import-tab-btn" data-mode="text" onclick="switchImportTab('text')">📄 วางข้อความ / ไฟล์ (.txt, .epub, Word, PDF)</button>
       </div>
       <div id="import-panel-url">
         <div class="form-group">
@@ -851,10 +851,10 @@
           <label class="form-label" for="import-text-area">วางเนื้อหา (แยกตอนอัตโนมัติจากหัวตอน เช่น 第1章, 第1話, 1화, Chapter 1)</label>
           <textarea id="import-text-area" class="form-input" rows="6" style="resize: vertical; font-size: 12px;" oninput="clearTimeout(window.__importPreviewTimer); window.__importPreviewTimer = setTimeout(previewImportText, 400)"></textarea>
           <div style="display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap;">
-            <label class="btn btn-sm" style="cursor: pointer;">📂 เลือกไฟล์ .txt / .epub
-              <input type="file" id="import-file" accept=".txt,.epub,text/plain,application/epub+zip" style="display: none;" onchange="handleImportFile(this)">
+            <label class="btn btn-sm" style="cursor: pointer;">📂 เลือกไฟล์ .txt / .epub / .docx / .pdf
+              <input type="file" id="import-file" accept=".txt,.epub,.docx,.pdf,text/plain,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" style="display: none;" onchange="handleImportFile(this)">
             </label>
-            <span class="hint" style="margin-top: 0;">ไฟล์ .txt ภาษาจีนแบบ GBK/Big5 ระบบจะเดา encoding ให้</span>
+            <span class="hint" style="margin-top: 0;">ไฟล์ .txt ภาษาจีนแบบ GBK/Big5 ระบบจะเดา encoding ให้ · Word แยกตอนจากหัวข้อ Heading ได้ · PDF ต้องเป็นไฟล์ที่คัดลอกข้อความได้ (ไม่ใช่ภาพสแกน)</span>
           </div>
           <div id="import-text-preview" style="font-size: 12px; margin-top: 8px;"></div>
           <label style="display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 8px; cursor: pointer;">

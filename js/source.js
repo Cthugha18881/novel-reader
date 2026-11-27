@@ -752,15 +752,18 @@ async function autoTocNextUrl(bookId, chapterUrl, profile, signal = null) {
 // ---------- Text / file import ----------
 const CHAPTER_HEADING_REGEX = /^\s*(第\s*[0-9零〇一二三四五六七八九十百千万两]+\s*[章节回話话卷部集篇]|[0-9]+\s*화|chapter\s+\d+|episode\s+\d+|prologue|epilogue|序章|楔子|终章|終章|番外|プロローグ|エピローグ|프롤로그|에필로그|외전)/i;
 
-/** แยกข้อความยาวเป็นตอนจากบรรทัดหัวตอน ถ้าไม่พบหัวตอนเลยจะได้ตอนเดียว */
-function splitTextIntoChapters(text, fallbackTitle = 'ตอนที่ 1') {
+/**
+ * แยกข้อความยาวเป็นตอนจากบรรทัดหัวตอน ถ้าไม่พบหัวตอนเลยจะได้ตอนเดียว
+ * headingLines: เลขบรรทัดที่เป็นหัวตอนแน่ๆ แม้ไม่ตรงรูปแบบ (หัวข้อ Heading ในไฟล์ Word)
+ */
+function splitTextIntoChapters(text, fallbackTitle = 'ตอนที่ 1', headingLines = null) {
   const lines = (text || '').replace(/\r\n?/g, '\n').split('\n');
   const chaptersOut = [];
   let current = null;
   const push = () => { if (current && current.lines.some(l => l.trim())) chaptersOut.push(current); };
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     const trimmed = line.trim();
-    if (trimmed && trimmed.length <= 60 && CHAPTER_HEADING_REGEX.test(trimmed)) {
+    if (trimmed && (headingLines?.has(i) || (trimmed.length <= 60 && CHAPTER_HEADING_REGEX.test(trimmed)))) {
       push();
       current = { title: trimmed, lines: [] };
     } else {
@@ -805,15 +808,21 @@ function decodeTextBuffer(buffer) {
   return new TextDecoder(best?.enc || 'utf-8').decode(bytes);
 }
 
+/** เปิดไฟล์ zip (EPUB / DOCX) กันไฟล์ที่ขยายแล้วใหญ่ผิดปกติ (zip bomb) ทำแท็บค้าง: ตรวจจากขนาดที่ประกาศไว้ในไฟล์ก่อนแตก */
+async function loadZipChecked(buffer, label) {
+  const JSZip = await loadJSZip();
+  let zip;
+  try { zip = await JSZip.loadAsync(buffer); } catch (e) { throw new Error(`ไฟล์ ${label} ไม่ถูกต้อง เสียหาย หรือติดรหัสผ่าน`); }
+  const entries = Object.values(zip.files).filter(f => !f.dir);
+  if (entries.length > IMPORT_LIMITS.epubEntries) throw new Error(`ไฟล์ ${label} มีไฟล์ย่อยมากผิดปกติ (${entries.length.toLocaleString()} ไฟล์)`);
+  const declaredSize = entries.reduce((n, f) => n + (f._data?.uncompressedSize || 0), 0);
+  if (declaredSize > IMPORT_LIMITS.epubUncompressedBytes) throw new Error(`ไฟล์ ${label} ขยายแล้วใหญ่ผิดปกติ (${formatBytes(declaredSize)})`);
+  return zip;
+}
+
 /** อ่านไฟล์ .epub เป็นรายการตอน ตามลำดับ spine */
 async function parseEpubFile(buffer) {
-  const JSZip = await loadJSZip();
-  const zip = await JSZip.loadAsync(buffer);
-  // กันไฟล์ zip ที่ขยายแล้วใหญ่ผิดปกติ (zip bomb) ทำแท็บค้าง: ตรวจจากขนาดที่ประกาศไว้ในไฟล์ก่อนแตก
-  const entries = Object.values(zip.files).filter(f => !f.dir);
-  if (entries.length > IMPORT_LIMITS.epubEntries) throw new Error(`ไฟล์ EPUB มีไฟล์ย่อยมากผิดปกติ (${entries.length.toLocaleString()} ไฟล์)`);
-  const declaredSize = entries.reduce((n, f) => n + (f._data?.uncompressedSize || 0), 0);
-  if (declaredSize > IMPORT_LIMITS.epubUncompressedBytes) throw new Error(`ไฟล์ EPUB ขยายแล้วใหญ่ผิดปกติ (${formatBytes(declaredSize)})`);
+  const zip = await loadZipChecked(buffer, 'EPUB');
   const container = await zip.file('META-INF/container.xml')?.async('string');
   if (!container) throw new Error('ไฟล์ EPUB ไม่ถูกต้อง (ไม่พบ container.xml)');
   const opfPath = new DOMParser().parseFromString(container, 'application/xml').querySelector('rootfile')?.getAttribute('full-path');
@@ -843,6 +852,213 @@ async function parseEpubFile(buffer) {
     out.push({ title: title || `ตอนที่ ${out.length + 1}`, paragraphs });
   }
   return { bookTitle, chapters: out };
+}
+
+const DOCX_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/**
+ * อ่านไฟล์ Word (.docx) เป็นข้อความ 1 บรรทัดต่อย่อหน้า (คั่นด้วยบรรทัดว่าง) ส่งต่อให้ splitTextIntoChapters
+ * headingLines = บรรทัดที่ใช้สไตล์ Heading 1-2 ของ Word (แยกตอนได้แม้หัวตอนไม่ใช่ 第1章 / Chapter 1) สไตล์ Title ใช้เป็นชื่อเรื่อง
+ */
+async function parseDocxFile(buffer) {
+  const zip = await loadZipChecked(buffer, '.docx');
+  const xml = await zip.file('word/document.xml')?.async('string');
+  if (!xml) throw new Error('ไฟล์ .docx ไม่ถูกต้อง (ไม่พบเนื้อหาเอกสาร)');
+  const parse = s => new DOMParser().parseFromString(s, 'application/xml');
+  const val = el => el ? (el.getAttributeNS(DOCX_NS, 'val') || el.getAttribute('w:val') || '') : '';
+  const child = (el, name) => el ? [...el.children].find(c => c.localName === name) : null;
+  // Word ภาษาอื่นตั้งรหัสสไตล์เป็นตัวเลข จึงดูจากชื่อสไตล์และระดับโครงร่างใน styles.xml
+  const headingStyles = new Set(), titleStyles = new Set();
+  const stylesXml = await zip.file('word/styles.xml')?.async('string');
+  if (stylesXml) for (const st of parse(stylesXml).getElementsByTagNameNS(DOCX_NS, 'style')) {
+    const id = st.getAttributeNS(DOCX_NS, 'styleId') || st.getAttribute('w:styleId');
+    const name = val(child(st, 'name')).toLowerCase();
+    const lvl = val(child(child(st, 'pPr'), 'outlineLvl'));
+    if (name === 'title') titleStyles.add(id);
+    else if (/^heading [12]$/.test(name) || lvl === '0' || lvl === '1') headingStyles.add(id);
+  }
+  const body = parse(xml).getElementsByTagNameNS(DOCX_NS, 'body')[0];
+  if (!body) throw new Error('ไฟล์ .docx ไม่ถูกต้อง (ไม่พบเนื้อหาเอกสาร)');
+  // ย่อหน้าตามลำดับในเอกสาร รวมในตาราง ไม่เอาเนื้อหาสำรอง (mc:Fallback) ที่ซ้ำกับตัวหลัก
+  const paras = [];
+  const collect = node => { for (const c of node.children) { if (c.localName === 'p') paras.push(c); else if (c.localName !== 'Fallback') collect(c); } };
+  collect(body);
+  const paraText = p => {
+    let s = '';
+    const walk = node => {
+      for (const c of node.children) {
+        const n = c.localName;
+        if (n === 't') s += c.textContent.replace(/[\r\n]+/g, ' ');
+        else if (n === 'tab') s += ' ';
+        else if (n === 'br' || n === 'cr') s += '\n';
+        // ข้ามการตั้งค่ารูปแบบ ตัวอ่านเล็กบนอักษร (ruby) กล่องข้อความซ้อน ข้อความที่ถูกลบ และรหัสฟิลด์
+        else if (!['pPr', 'rPr', 'rt', 'p', 'Fallback', 'delText', 'instrText'].includes(n)) walk(c);
+      }
+    };
+    walk(p);
+    return s;
+  };
+  const lines = [], headingLines = new Set();
+  let bookTitle = '';
+  for (const p of paras) {
+    const pPr = child(p, 'pPr');
+    const style = val(child(pPr, 'pStyle'));
+    const lvl = val(child(pPr, 'outlineLvl'));
+    const text = paraText(p);
+    const flat = text.replace(/\s+/g, ' ').trim();
+    if (!flat) continue;
+    if (titleStyles.has(style) && !bookTitle) { bookTitle = flat; continue; }
+    if (flat.length <= 100 && (headingStyles.has(style) || lvl === '0' || lvl === '1')) {
+      headingLines.add(lines.length);
+      lines.push(flat);
+    } else lines.push(...text.split('\n'));
+    lines.push('');
+  }
+  return { bookTitle, text: lines.join('\n'), headingLines };
+}
+
+// pdf.js 6.5.438 (Mozilla, Apache-2.0) เก็บไว้ใน vendor/pdfjs/ เพราะ CSP ไม่ให้โหลดสคริปต์จากเว็บอื่น โหลดเฉพาะตอนเลือกไฟล์ PDF
+const PDFJS_BASE = new URL('../vendor/pdfjs/', document.currentScript?.src || location.href).href;
+const CJK_CHAR_REGEX = /[　-ヿ㐀-鿿＀-￯]/;
+const CJK_CHARS_GLOBAL = new RegExp(CJK_CHAR_REGEX.source, 'g');
+const PDF_PARA_END_REGEX = /[.!?。！？…‥」』”"’')）】〕》〉~～—―]$/;
+
+/** เครื่องหมายแบบตัวหนังสือแนวตั้ง (︑︒︵︶﹁﹂) เป็นแบบปกติ (、。（）「」) ให้ AI และตัวตรวจคำอ่านเหมือนต้นฉบับแนวนอน */
+function fromVerticalForms(s) {
+  return s.replace(/[︐-︙︰-﹏]/g, c => {
+    const n = c.normalize('NFKC');
+    if (n === '...') return '…';
+    if (n === '..') return '‥';
+    return /^[!-~]$/.test(n) ? String.fromCharCode(n.charCodeAt(0) + 0xfee0) : n;
+  });
+}
+
+/**
+ * ข้อความในหน้า PDF (รายการจาก pdf.js getTextContent) -> ย่อหน้า
+ * PDF เก็บเป็นบรรทัดตามความกว้างหน้า จึงต้องรวมบรรทัดกลับเป็นย่อหน้า: ขึ้นย่อหน้าใหม่เมื่อเว้นบรรทัด ย่อหน้าเข้าไป
+ * บรรทัดก่อนหน้าสั้นและจบประโยค หรือเป็นหัวตอน ตัดเลขหน้าและหัว/ท้ายกระดาษที่ซ้ำทุกหน้าออก รองรับตัวหนังสือแนวตั้ง
+ */
+function pdfPagesToParagraphs(pages) {
+  const pageLines = pages.map(items => {
+    const textItems = items.filter(it => it.str?.trim());
+    // หน้าแนวตั้ง: ฟอนต์แนวตั้ง หรือ (PDF จากเบราว์เซอร์) วางทีละตัวอักษรเรียงลงล่างในคอลัมน์เดียวกัน
+    // (นับเฉพาะชิ้นละ 1-2 ตัวอักษร เพราะแนวนอนที่ได้ทั้งบรรทัดเป็นชิ้นเดียวก็เรียงลงล่างที่ x เดียวกัน)
+    let down = 0, across = 0;
+    textItems.forEach((it, i) => {
+      if (!i) return;
+      const [, , , , e0, f0] = textItems[i - 1].transform, [, , , , e, f] = it.transform;
+      const s = textItems[i - 1].height || 10;
+      if ([...it.str.trim()].length <= 2 && Math.abs(e - e0) < s * 0.5 && f < f0 && f0 - f < s * 1.5) down++;
+      else if (Math.abs(f - f0) < s * 0.5 && e > e0) across++;
+    });
+    const vertical = textItems.some(it => it.vertical) || (down > 5 && down > across * 2);
+    // แนวตั้ง: คอลัมน์ = บรรทัด อ่านบนลงล่าง คอลัมน์ถัดไปอยู่ทางซ้าย แปลงพิกัดให้เหมือนแนวนอน
+    const geom = it => {
+      const [, , , , e, f] = it.transform;
+      return vertical
+        ? { a0: -f, a1: -f + (it.height || 10), cross: e, size: (it.vertical ? it.width : Math.max(it.width || 0, it.height || 0)) || 10 }
+        : { a0: e, a1: e + (it.width || 0), cross: f, size: it.height || 10 };
+    };
+    const sizes = textItems.map(it => geom(it).size).sort((a, b) => a - b);
+    const bodySize = sizes[Math.floor(sizes.length / 2)] || 0;
+    const lines = [];
+    let cur = null;
+    const end = () => { if (cur?.text.trim()) lines.push(cur); cur = null; };
+    for (const it of items) {
+      if (it.str?.trim()) {
+        const g = geom(it);
+        // ตัวเล็กกว่าเนื้อหามาก = คำอ่านบนอักษร (ruby) หรือเลขเชิงอรรถ ไม่เอา
+        if (g.size >= bodySize * 0.6) {
+          if (cur && Math.abs(g.cross - cur.cross) > cur.size * 0.6) end();
+          if (!cur) cur = { text: '', start: g.a0, end: g.a1, cross: g.cross, size: g.size };
+          cur.text += it.str;
+          cur.start = Math.min(cur.start, g.a0);
+          cur.end = Math.max(cur.end, g.a1);
+        }
+      } else if (cur && it.str && !vertical) cur.text += it.str;
+      // หน้าแนวตั้งที่วางทีละตัวอักษร pdf.js บอกจบบรรทัดผิด จึงดูจากตำแหน่งคอลัมน์อย่างเดียว
+      if (it.hasEOL && !vertical) end();
+    }
+    end();
+    lines.forEach(l => { l.text = fromVerticalForms(l.text).replace(/\s+/g, ' ').trim(); });
+    return lines;
+  });
+  const isPageNumber = t => /^[-–—\s]*(?:第\s*)?\d+(?:\s*\/\s*\d+)?\s*(?:页|頁|ページ|쪽)?[-–—\s]*$/.test(t) || /^page\s+\d+(\s+of\s+\d+)?$/i.test(t);
+  const isHeading = t => t.length <= 60 && CHAPTER_HEADING_REGEX.test(t);
+  // หัว/ท้ายกระดาษ: 2 บรรทัดบนสุดหรือล่างสุดที่ซ้ำกัน (ไม่นับตัวเลข) ตั้งแต่ 3 หน้าและ 40% ของหน้าทั้งหมด
+  const edgeKey = (l, top) => (top ? 'T' : 'B') + l.text.replace(/\d+/g, '#');
+  const edgeCount = new Map();
+  for (const lines of pageLines) {
+    new Set([...lines.slice(0, 2).map(l => edgeKey(l, true)), ...lines.slice(-2).map(l => edgeKey(l, false))])
+      .forEach(k => edgeCount.set(k, (edgeCount.get(k) || 0) + 1));
+  }
+  const minRepeat = Math.max(3, pages.length * 0.4);
+  const isRunningHeader = (l, i, n) => !isHeading(l.text) &&
+    ((i < 2 && (edgeCount.get(edgeKey(l, true)) || 0) >= minRepeat) || (i >= n - 2 && (edgeCount.get(edgeKey(l, false)) || 0) >= minRepeat));
+  const cjkHeavy = s => (s.match(CJK_CHARS_GLOBAL) || []).length > s.replace(/\s/g, '').length * 0.3;
+  const paragraphs = [];
+  let prev = null;
+  for (const raw of pageLines) {
+    const lines = raw.filter((l, i) => !isPageNumber(l.text) && !isRunningHeader(l, i, raw.length));
+    const body = lines.filter(l => l.text.length > 3);
+    const left = Math.min(...body.map(l => l.start));
+    const right = Math.max(...body.map(l => l.end));
+    const steps = lines.slice(1).map((l, i) => lines[i].cross - l.cross).filter(d => d > 0).sort((a, b) => a - b);
+    const step = steps[Math.floor(steps.length / 2)] || 0;
+    lines.forEach((l, i) => {
+      const samePage = i > 0;
+      const gap = samePage ? lines[i - 1].cross - l.cross : step;
+      const prevShort = prev && prev.end < prev.right - prev.size * 1.5 &&
+        (PDF_PARA_END_REGEX.test(prev.text) || CJK_CHAR_REGEX.test(prev.text.slice(-1)));
+      const newPara = !prev || isHeading(prev.text) || isHeading(l.text) ||
+        (samePage && (gap <= 0 || (step && gap > step * 1.5))) ||
+        l.start > left + l.size * 0.8 || prevShort;
+      if (newPara) paragraphs.push(l.text);
+      else {
+        const last = paragraphs[paragraphs.length - 1];
+        // ตัดคำด้วยขีดท้ายบรรทัด (อังกฤษ) ต่อคำกลับ / อักษรจีนญี่ปุ่นต่อกันไม่เว้นวรรค / ภาษาอื่นเว้นวรรค
+        if (/[a-z]-$/i.test(last) && /^[a-z]/.test(l.text)) paragraphs[paragraphs.length - 1] = last.slice(0, -1) + l.text;
+        else paragraphs[paragraphs.length - 1] = last + (CJK_CHAR_REGEX.test(last.slice(-1)) || CJK_CHAR_REGEX.test(l.text[0]) || cjkHeavy(last) ? '' : ' ') + l.text;
+      }
+      prev = { ...l, right };
+    });
+  }
+  return paragraphs;
+}
+
+/** อ่านไฟล์ PDF ที่มีข้อความ (ไม่ใช่ภาพสแกน) เป็นข้อความ 1 บรรทัดต่อย่อหน้า */
+async function parsePdfFile(buffer, onProgress = null) {
+  let pdfjs;
+  try { pdfjs = await import(PDFJS_BASE + 'pdf.min.mjs'); } catch (e) { throw new Error('โหลดตัวอ่าน PDF ไม่สำเร็จ ลองรีโหลดหน้าแล้วทำใหม่ (ต้องออนไลน์ในครั้งแรก)'); }
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.mjs';
+  // isEvalSupported: false เพราะ CSP ไม่อนุญาต eval / cMap ใช้อ่านฟอนต์จีนญี่ปุ่นเกาหลีที่ไม่มีตารางอักษรในไฟล์
+  const task = pdfjs.getDocument({ data: new Uint8Array(buffer), cMapUrl: PDFJS_BASE + 'cmaps/', cMapPacked: true, isEvalSupported: false });
+  let doc;
+  try {
+    doc = await task.promise;
+  } catch (e) {
+    task.destroy();
+    if (e?.name === 'PasswordException') throw new Error('ไฟล์ PDF นี้ติดรหัสผ่าน เปิดด้วยรหัสแล้วบันทึกเป็นไฟล์ใหม่ที่ไม่มีรหัสก่อน');
+    throw new Error('ไฟล์ PDF ไม่ถูกต้องหรือเสียหาย');
+  }
+  try {
+    // ชื่อในข้อมูลไฟล์มักเป็นชื่อที่โปรแกรมใส่ให้ เช่น "Microsoft Word - เรื่อง.docx" ไม่ใช้
+    const rawTitle = String((await doc.getMetadata().catch(() => null))?.info?.Title || '');
+    const title = /microsoft|untitled|\.(docx?|pdf|txt|html?)$/i.test(rawTitle) ? '' : rawTitle;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      onProgress?.(i, doc.numPages);
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      pages.push(tc.items.map(it => ({ str: it.str, transform: it.transform, width: it.width, height: it.height, hasEOL: it.hasEOL, vertical: !!tc.styles?.[it.fontName]?.vertical })));
+      page.cleanup();
+    }
+    const paragraphs = pdfPagesToParagraphs(pages);
+    if (paragraphs.join('').length < 20) throw new Error('ไม่พบข้อความใน PDF นี้ อาจเป็นไฟล์ภาพสแกน ซึ่งยังอ่านไม่ได้ ลองใช้ไฟล์ที่คัดลอกข้อความได้');
+    return { bookTitle: String(title).trim(), text: paragraphs.join('\n') };
+  } finally {
+    task.destroy();
+  }
 }
 
 // ==================== TOC UI ====================

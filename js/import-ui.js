@@ -19,6 +19,7 @@ async function updateImportTargetHint() {
   const select = document.getElementById('import-target-book');
   const url = document.getElementById('import-url').value.trim();
   if (!hint || !select) return;
+  if (importMode === 'text') suggestImportRangeStart();
   const genreSelect = document.getElementById('import-novel-genre');
   if (select.value !== 'auto') {
     hint.innerText = '';
@@ -77,10 +78,20 @@ async function handleImportFile(input) {
     checkImportFileSize(file);
     const buffer = await file.arrayBuffer();
     const baseName = file.name.replace(/\.[^.]+$/, '');
+    if (/\.doc$/i.test(file.name)) throw new Error('ไฟล์ Word รุ่นเก่า (.doc) อ่านไม่ได้ เปิดใน Word แล้วบันทึกเป็น .docx ก่อน');
     if (/\.epub$/i.test(file.name)) {
       const epub = await parseEpubFile(buffer);
       importTextParsed = { bookTitle: epub.bookTitle || baseName, chapters: epub.chapters };
       document.getElementById('import-text-area').value = '';
+    } else if (/\.docx$/i.test(file.name)) {
+      const docx = await parseDocxFile(buffer);
+      importTextParsed = { bookTitle: docx.bookTitle || baseName, chapters: splitTextIntoChapters(docx.text, undefined, docx.headingLines) };
+      document.getElementById('import-text-area').value = '';
+    } else if (/\.pdf$/i.test(file.name)) {
+      const pdf = await parsePdfFile(buffer, (i, n) => { status.innerHTML = `<span class="spinner-icon"></span> กำลังอ่าน PDF หน้า ${i}/${n}...`; });
+      importTextParsed = { bookTitle: pdf.bookTitle || baseName, chapters: splitTextIntoChapters(pdf.text) };
+      // ให้ตรวจ/แก้ข้อความที่ดึงจาก PDF ได้ก่อนนำเข้า (แก้แล้วแยกตอนใหม่จากข้อความในช่อง)
+      document.getElementById('import-text-area').value = pdf.text;
     } else {
       const text = decodeTextBuffer(buffer);
       document.getElementById('import-text-area').value = text;
@@ -125,14 +136,48 @@ function renderImportTextPreview() {
     <div>พบ <b>${list.length}</b> ตอน · ${total.toLocaleString()} ตัวอักษร${lang ? ` · ภาษาที่ตรวจพบ: <b>${escapeHtml(getLangName(lang))}</b>` : ''}</div>
     <ol style="padding-left: 20px; margin-top: 4px;">${sample.map((ch, i) => ch
       ? `<li value="${list.indexOf(ch) + 1}">${escapeHtml(ch.title)} <span style="opacity: 0.6;">(${ch.paragraphs.join('').length.toLocaleString()} ตัวอักษร)</span></li>`
-      : '<li style="list-style: none; opacity: 0.6;">…</li>').join('')}</ol>`;
+      : '<li style="list-style: none; opacity: 0.6;">…</li>').join('')}</ol>
+    ${list.length > 1 ? `<div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px;">
+      <label for="import-range-from">นำเข้าตอนที่</label>
+      <input type="number" id="import-range-from" class="form-input" style="width: 84px;" min="1" max="${list.length}" value="1" oninput="this.dataset.touched = '1'">
+      <label for="import-range-to">ถึง</label>
+      <input type="number" id="import-range-to" class="form-input" style="width: 84px;" min="1" max="${list.length}" value="${list.length}">
+      <span id="import-range-hint" class="hint" style="margin-top: 0;"></span>
+    </div>` : ''}`;
+  suggestImportRangeStart();
+}
+
+// ต่อท้ายเรื่องเดิม: ไฟล์มักมีตอนเก่าที่แปลไปแล้วรวมอยู่ด้วย จึงเริ่มที่ตอนถัดจากจำนวนตอนที่มีในเครื่อง (ถ้าผู้ใช้ยังไม่แก้เอง)
+async function suggestImportRangeStart() {
+  const from = document.getElementById('import-range-from');
+  const hint = document.getElementById('import-range-hint');
+  const choice = document.getElementById('import-target-book')?.value || 'auto';
+  const total = importTextParsed?.chapters?.length || 0;
+  if (!from || from.dataset.touched || !total) return;
+  const have = (choice !== 'auto' && choice !== 'new') ? (await dbGetChaptersByBook(choice)).length : 0;
+  const start = have > 0 && have < total ? have + 1 : 1;
+  from.value = start;
+  if (hint) hint.innerText = start > 1 ? `เรื่องที่เลือกมี ${have} ตอนแล้ว จึงเริ่มที่ตอน ${start} แก้ได้` : '';
+}
+
+/** ช่วงตอนที่เลือกนำเข้า (1-based รวมปลาย) ไม่มีช่องเลือก = ทั้งหมด */
+function getImportRange(total) {
+  const from = document.getElementById('import-range-from');
+  const to = document.getElementById('import-range-to');
+  if (!from || !to) return { from: 1, to: total };
+  return { from: Number(from.value), to: Number(to.value) };
 }
 
 /** นำเข้าข้อความ/ไฟล์เป็น "ตอนที่รอแปล" (ยังไม่ใช้โควตา AI จนกว่าจะสั่งแปล) */
 async function importTextChapters() {
   if (!importTextParsed) previewImportText();
-  const list = importTextParsed?.chapters || [];
-  if (!list.length) return appAlert('กรุณาวางข้อความหรือเลือกไฟล์ก่อน');
+  const all = importTextParsed?.chapters || [];
+  if (!all.length) return appAlert('กรุณาวางข้อความหรือเลือกไฟล์ก่อน');
+  const range = getImportRange(all.length);
+  if (!Number.isInteger(range.from) || !Number.isInteger(range.to) || range.from < 1 || range.to > all.length || range.from > range.to) {
+    return appAlert(`กรุณาเลือกช่วงตอนระหว่าง 1 ถึง ${all.length} (ตอนเริ่มต้องไม่เกินตอนสุดท้าย)`);
+  }
+  const list = all.slice(range.from - 1, range.to);
   try { checkImportChapterCount(list.length); } catch (err) { return appAlert(err.message); }
 
   const books = await dbGetAllBooks();
@@ -188,8 +233,10 @@ async function importTextChapters() {
 
   if (document.getElementById('import-text-translate-first').checked) {
     await translatePendingChapterNow(records[0].id);
-  } else {
-    appAlert(`นำเข้า ${records.length} ตอนแล้ว (ยังไม่แปล)\nกด "⚡ แปลตอนนี้เลย" ในหน้าอ่าน หรือ "⚡ เริ่มแปลล่วงหน้า" ที่ชั้นหนังสือเพื่อแปลทีละหลายตอน`);
+  } else if (records.length > 1 && await appConfirm(`นำเข้า ${records.length} ตอนแล้ว (ยังไม่แปล)\nแปลทีละหลายตอนต่อเลยไหม จะแปลตอนที่รอแปลตามลำดับ ทำทีหลังได้ที่ "⚡ เริ่มแปลล่วงหน้า" ในชั้นหนังสือ`, { title: 'นำเข้าเสร็จแล้ว', confirmLabel: 'เลือกจำนวนตอนที่จะแปล', cancelLabel: 'ไว้ทีหลัง' })) {
+    await chooseBatchCount(bookId);
+  } else if (records.length === 1) {
+    appAlert('นำเข้า 1 ตอนแล้ว (ยังไม่แปล) กด "⚡ แปลตอนนี้เลย" ในหน้าอ่านเพื่อแปล');
   }
 }
 

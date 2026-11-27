@@ -439,6 +439,53 @@
       splitTextIntoChapters('Chapter 1\nText.\nChapter 2\nMore.').length
     ], [[['第1章 开始', 2], ['第2章 继续', 1]], 2, 2, 2]));
     test('splitTextIntoChapters: ไม่มีหัวตอน = ตอนเดียว', () => eq(splitTextIntoChapters('一段\n二段', 'X').map(c => [c.title, c.paragraphs.length]), [['X', 2]]));
+    test('parseDocxFile: Title เป็นชื่อเรื่อง แยกตอนจาก Heading / ข้าม ruby ข้อความที่ลบ และเนื้อหาสำรอง / ตาราง / ไฟล์เสีย', async () => {
+      const JSZip = await loadJSZip();
+      const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+      const p = (text, style = '') => `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`;
+      const zip = new JSZip();
+      // รหัสสไตล์เป็นตัวเลขแบบ Word ภาษาอื่น ต้องดูจากชื่อสไตล์
+      zip.file('word/styles.xml', `<w:styles ${W}><w:style w:type="paragraph" w:styleId="10"><w:name w:val="heading 1"/></w:style><w:style w:type="paragraph" w:styleId="5"><w:name w:val="Title"/></w:style></w:styles>`);
+      zip.file('word/document.xml', `<w:document ${W}><w:body>
+        ${p('เรื่องทดสอบ', '5')}${p('ปฐมบท ฟ้าถล่ม', '10')}
+        <w:p><w:r><w:t>他</w:t></w:r><w:r><w:ruby><w:rt><w:r><w:t>ta</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>来</w:t></w:r></w:rubyBase></w:ruby></w:r><w:del><w:r><w:delText>删</w:delText></w:r></w:del><w:r><w:t>了。</w:t></w:r></w:p>
+        <w:p><w:r><w:t>第一行</w:t><w:br/><w:t>第二行</w:t></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent><mc:Choice><w:t>甲</w:t></mc:Choice><mc:Fallback><w:t>甲</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>
+        <w:p/>
+        ${p('第2章 继续')}<w:tbl><w:tr><w:tc>${p('表内文字')}</w:tc></w:tr></w:tbl>
+        <w:sectPr/></w:body></w:document>`);
+      const docx = await parseDocxFile(await zip.generateAsync({ type: 'arraybuffer' }));
+      const chapters = splitTextIntoChapters(docx.text, undefined, docx.headingLines);
+      let bad = '';
+      try { await parseDocxFile(new TextEncoder().encode('not a zip').buffer); } catch (e) { bad = e.message; }
+      return eq([docx.bookTitle, chapters.map(c => [c.title, c.paragraphs])], ['เรื่องทดสอบ', [
+        ['ปฐมบท ฟ้าถล่ม', ['他来了。', '第一行', '第二行', '甲']],
+        ['第2章 继续', ['表内文字']]
+      ]]) && bad.includes('.docx') && bad.includes('ไม่ถูกต้อง');
+    });
+    test('pdfPagesToParagraphs: รวมบรรทัดเป็นย่อหน้า / ย่อหน้าเข้า / บรรทัดสั้นจบประโยค / หัวตอน / ตัดเลขหน้าและหัวกระดาษ / ขีดตัดคำ / แนวตั้ง', () => {
+      // บรรทัดแนวนอน: x, y, กว้าง (ขนาดอักษร 10 หน้ากว้างเต็ม 0-300)
+      const ln = (str, x, y, w) => [{ str, transform: [10, 0, 0, 10, x, y], width: w, height: 10, hasEOL: false }, { str: '', transform: [10, 0, 0, 10, x + w, y], width: 0, height: 10, hasEOL: true }];
+      const page = (n, body) => [...ln('หัวกระดาษ เรื่องหนึ่ง', 0, 800, 120), ...body, ...ln(String(n), 140, 20, 10)];
+      const zh = page(1, [
+        ...ln('第1章 开始', 100, 760, 60),
+        ...ln('他走进大厅，看见一个人坐在那里，那个人抬起头看', 20, 740, 280), ...ln('着他说话。', 0, 726, 50),
+        ...ln('她笑了。', 20, 712, 40)
+      ]);
+      const en = page(2, [
+        ...ln('He walked into the hall and saw some-', 0, 760, 300), ...ln('one sitting there quietly.', 0, 746, 150),
+        ...ln('Next paragraph after a blank line', 0, 710, 300), ...ln('continues here.', 0, 696, 90)
+      ]);
+      const p3 = page(3, [...ln('第2章 继续', 100, 760, 60), ...ln('正文。', 20, 740, 30)]);
+      // แนวตั้ง: คอลัมน์ขวาไปซ้าย อ่านบนลงล่าง (กว้าง = ขนาดอักษร, สูง = ความยาวคอลัมน์)
+      const col = (str, x, h, top = 700) => ({ str, transform: [10, 0, 0, 10, x, top], width: 10, height: h, hasEOL: true, vertical: true });
+      const ja = [col('彼は広間に入って座っている人を', 300, 300), col('見た。', 286, 30), col('　次の段落。', 272, 60)];
+      return eq(pdfPagesToParagraphs([zh, en, p3]), [
+        '第1章 开始', '他走进大厅，看见一个人坐在那里，那个人抬起头看着他说话。', '她笑了。',
+        'He walked into the hall and saw someone sitting there quietly.', 'Next paragraph after a blank line continues here.',
+        '第2章 继续', '正文。'
+      ]) && eq(pdfPagesToParagraphs([ja]), ['彼は広間に入って座っている人を見た。', '次の段落。']);
+    });
     test('textToParagraphs: รวมบรรทัดที่ตัดตามความกว้าง (ภาษาอังกฤษ)', () => eq(textToParagraphs('He walked into\nthe hall and\nsat down.\n\nShe looked at\nhim quietly.'), ['He walked into the hall and sat down.', 'She looked at him quietly.']));
     test('decodeTextBuffer: UTF-8, BOM, GBK', () => {
       const utf8 = new TextEncoder().encode('中文测试');
@@ -557,8 +604,11 @@
       try { checkImportFileSize({ name: 'a.txt', size: IMPORT_LIMITS.txtBytes + 1 }); } catch (e) { big = true; }
       try { checkImportChapterCount(IMPORT_LIMITS.chapters + 1); } catch (e) { many = true; }
       checkImportFileSize({ name: 'a.epub', size: IMPORT_LIMITS.txtBytes + 1 });
+      checkImportFileSize({ name: 'a.docx', size: IMPORT_LIMITS.txtBytes + 1 });
+      let pdfMsg = '';
+      try { checkImportFileSize({ name: 'a.PDF', size: IMPORT_LIMITS.epubBytes + 1 }); } catch (e) { pdfMsg = e.message; }
       checkImportChapterCount(10);
-      return big && many;
+      return big && many && pdfMsg.includes('.pdf');
     });
     // ---------- Round 2 step 2: usage & budget ----------
     test('estimateCost: คิดส่วนที่อ่านจาก cache ถูกกว่า และคืน null ถ้าไม่มีราคา', () => {

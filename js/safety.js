@@ -406,10 +406,10 @@ const IMPORT_LIMITS = {
 };
 
 function checkImportFileSize(file) {
-  const isEpub = /\.epub$/i.test(file.name);
-  const limit = isEpub ? IMPORT_LIMITS.epubBytes : IMPORT_LIMITS.txtBytes;
+  const ext = (/\.(epub|docx|pdf)$/i.exec(file.name)?.[1] || 'txt').toLowerCase();
+  const limit = ext === 'txt' ? IMPORT_LIMITS.txtBytes : IMPORT_LIMITS.epubBytes;
   if (file.size > limit) {
-    throw new Error(`ไฟล์ใหญ่เกินไป (${formatBytes(file.size)}) รองรับไฟล์ ${isEpub ? '.epub' : '.txt'} ไม่เกิน ${formatBytes(limit)} ลองแบ่งไฟล์เป็นหลายส่วน`);
+    throw new Error(`ไฟล์ใหญ่เกินไป (${formatBytes(file.size)}) รองรับไฟล์ .${ext} ไม่เกิน ${formatBytes(limit)} ลองแบ่งไฟล์เป็นหลายส่วน`);
   }
 }
 
