@@ -15,6 +15,7 @@ const HOSTED = (() => {
     emailHasCode: c.emailHasCode === true,
     // เข้าสู่ระบบด้วย Google (เปิดเมื่อตั้ง Google provider ใน Supabase แล้ว ดู docs/backend-setup.md)
     googleLogin: c.googleLogin === true,
+    personal: c.personal === true,
     freeTokens: Number(c.freeMonthlyTokens) || 400000,
     tokensPerChapter: Number(c.tokensPerChapter) || 20000,
     // ระบบชำระเงิน (Stripe): ปิดไว้จนกว่าจะตั้งค่าบนเซิร์ฟเวอร์ครบ ราคาใช้แสดงผลเท่านั้น (ราคาจริงอยู่ที่ Stripe)
@@ -229,7 +230,7 @@ let hostedPendingEmail = '';
 
 function hostedBoxHead() {
   return `<div class="hosted-head"><img src="icons/icon-64.png" alt="" width="36" height="36">
-    <div><b>แปลด้วย AI ของ Dusktale</b><div class="hint" style="margin-top: 0;">ไม่ต้องสมัครหรือใส่ API Key · ฟรีเดือนละประมาณ ${Math.floor(HOSTED.freeTokens / HOSTED.tokensPerChapter)} ตอน</div></div></div>`;
+    <div><b>แปลด้วย AI ของ Dusktale</b><div class="hint" style="margin-top: 0;">${HOSTED.personal ? 'เข้าสู่ระบบเพื่อซิงก์หลายเครื่อง · ปิดรับสมาชิกใหม่แล้ว' : `ไม่ต้องสมัครหรือใส่ API Key · ฟรีเดือนละประมาณ ${Math.floor(HOSTED.freeTokens / HOSTED.tokensPerChapter)} ตอน`}</div></div></div>`;
 }
 
 function setHostedMsg(text, tone = '') {
@@ -274,7 +275,7 @@ async function renderHostedAccountBox(refresh = false) {
     <div class="hosted-quota" id="hosted-quota">${hostedMe && !refresh ? quotaHtml(hostedMe) : '<div class="hint">กำลังโหลดโควตา...</div>'}</div>
     <div class="hosted-row">
       <button class="btn btn-sm" onclick="renderHostedAccountBox(true)">รีเฟรชโควตา</button>
-      ${typeof openPlansModal === 'function' ? '<button class="btn btn-sm" onclick="openPlansModal()">แพ็กเกจ / การสมัคร</button>' : ''}
+      ${!HOSTED.personal && typeof openPlansModal === 'function' ? '<button class="btn btn-sm" onclick="openPlansModal()">แพ็กเกจ / การสมัคร</button>' : ''}
       <button class="btn btn-sm" onclick="hostedSignOutFromUi()">ออกจากระบบ</button>
     </div>
     <div id="hosted-msg" class="hint" aria-live="polite"></div>

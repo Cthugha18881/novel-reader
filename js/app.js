@@ -59,9 +59,9 @@ async function buildWelcomeHtml() {
           <h2>${hasKey ? 'ตั้งค่า AI แล้ว' : (hostedReady ? 'เข้าสู่ระบบ หรือใช้ API Key ของตัวเอง' : 'ตั้งค่า AI ที่ใช้แปล')}</h2>
           <p>${hasKey
             ? (getActiveProvider() === 'dusktale' ? 'ใช้บริการแปลของ Dusktale (ไม่ต้องใช้ API Key)' : `ใช้ ${escapeHtml(LLM_PROVIDERS[getActiveProvider()].label)} · ${escapeHtml(getActiveLlmConfig().model)}`)
-            : (hostedReady ? 'เข้าสู่ระบบด้วยอีเมลแล้วแปลได้เลย ฟรีเดือนละประมาณ ' + Math.floor(HOSTED.freeTokens / HOSTED.tokensPerChapter) + ' ตอน หรือใช้ API Key ของ Gemini, Claude, OpenRouter ที่มีอยู่แล้ว' : 'เลือกผู้ให้บริการ (Gemini, Claude หรือ OpenAI-compatible เช่น OpenRouter) แล้ววาง API Key ของคุณ')}</p>
+            : (HOSTED.personal ? 'ใส่ API Key ของคุณ หรือเข้าสู่ระบบเพื่อดึงข้อมูลที่ซิงก์ไว้ (ปิดรับสมาชิกใหม่แล้ว)' : hostedReady ? 'เข้าสู่ระบบด้วยอีเมลแล้วแปลได้เลย ฟรีเดือนละประมาณ ' + Math.floor(HOSTED.freeTokens / HOSTED.tokensPerChapter) + ' ตอน หรือใช้ API Key ของ Gemini, Claude, OpenRouter ที่มีอยู่แล้ว' : 'เลือกผู้ให้บริการ (Gemini, Claude หรือ OpenAI-compatible เช่น OpenRouter) แล้ววาง API Key ของคุณ')}</p>
           <div class="welcome-actions">${hostedReady && !hasKey
-            ? '<button class="btn btn-primary" onclick="openHostedSignIn()">เข้าสู่ระบบ — แปลได้เลยฟรี</button><button class="btn" onclick="openSettingsModal(\'ai\')">ใช้ API Key ของตัวเอง</button>'
+            ? '<button class="btn btn-primary" onclick="openHostedSignIn()">เข้าสู่ระบบ' + (HOSTED.personal ? '' : ' — แปลได้เลยฟรี') + '</button><button class="btn" onclick="openSettingsModal(\'ai\')">ใช้ API Key ของตัวเอง</button>'
             : `<button class="btn${hasKey ? '' : ' btn-primary'}" onclick="openSettingsModal()">${hasKey ? 'เปลี่ยนการตั้งค่า AI' : 'ตั้งค่า AI'}</button>`}</div>
         </div>
       </div>

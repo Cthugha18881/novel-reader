@@ -1104,6 +1104,18 @@
       const ent = getEntitlements();
       return getPlanTier() === 'unlimited' && ent.byokChaptersPerDay === null && ent.maxBooks === null && planAllows('bestMode') && planAllows('epub');
     });
+    test('plans: โหมดส่วนตัว = ไม่จำกัด ซิงก์ได้เมื่อเข้าสู่ระบบ', () => {
+      const saved = { ...HOSTED }, realSession = readHostedSession;
+      try {
+        Object.assign(HOSTED, { apiBase: 'https://x.test/api', supabaseUrl: 'https://x.test', anonKey: 'k', personal: true });
+        window.readHostedSession = () => null;
+        const out = getEntitlements();
+        window.readHostedSession = () => ({ email: 'a@b.c' });
+        const signedIn = getEntitlements();
+        HOSTED.personal = false;
+        return out.tier === 'unlimited' && out.byokChaptersPerDay === null && !out.cloudSync && signedIn.cloudSync && getPlanTier() !== 'unlimited';
+      } finally { Object.assign(HOSTED, saved); window.readHostedSession = realSession; }
+    });
     test('plans: ข้อความขีดจำกัดบอกจำนวนของระดับถัดไป', () => {
       const guest = { tier: 'guest', ...PLAN_DEFAULTS.guest };
       const free = { tier: 'free', ...PLAN_DEFAULTS.free };

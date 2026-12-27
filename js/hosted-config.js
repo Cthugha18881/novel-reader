@@ -3,6 +3,8 @@
 // เว้นว่าง = ปิดบริการนี้ แอพทำงานแบบเดิม (ใช้ API Key ของผู้ใช้เอง)
 // ต้องโหลดก่อน csp.js เพราะ CSP ต้องอนุญาตปลายทางเหล่านี้ตั้งแต่เปิดหน้า
 window.DUSKTALE_HOSTED = {
+  // ใช้ส่วนตัว: ไม่จำกัดตามแพ็กเกจ ซ่อนแพ็กเกจและราคา (false = กลับไปเป็นระบบสมาชิก)
+  personal: true,
   // URL ของเซิร์ฟเวอร์บน Vercel ต่อด้วย /api เช่น 'https://dusktale-api.vercel.app/api'
   apiBase: 'https://novel-reader-server.vercel.app/api',
   // Supabase: Project Settings -> API -> Project URL เช่น 'https://abcd1234.supabase.co'

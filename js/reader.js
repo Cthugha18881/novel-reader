@@ -977,7 +977,7 @@ async function renderChapterListActions() {
   box.innerHTML = `
     ${running ? '' : `<button class="btn btn-sm" onclick="chooseBatchCount(${id})" title="แปลล่วงหน้าหลายตอน (ใช้โควตา AI บอกจำนวน token ก่อนเริ่ม)">⚡ แปลล่วงหน้า</button>`}
     <button class="btn btn-sm" onclick="checkNewChaptersForBook(${id})" title="เช็กว่าเว็บต้นฉบับมีตอนใหม่หรือยัง (ไม่ใช้โควตา AI)">🔎 เช็กตอนใหม่</button>
-    <button class="btn btn-sm${followed ? ' btn-primary' : ''}" onclick="chapterListToggleFollow(${id}, ${!followed})" aria-pressed="${followed}" title="เช็กตอนใหม่ให้เองทุก 30 นาทีระหว่างเปิดแอพ (Pro ขึ้นไป)">${followed ? '🔔 ติดตามอยู่' : '🔔 ติดตาม'}</button>
+    <button class="btn btn-sm${followed ? ' btn-primary' : ''}" onclick="chapterListToggleFollow(${id}, ${!followed})" aria-pressed="${followed}" title="เช็กตอนใหม่ให้เองทุก 30 นาทีระหว่างเปิดแอพ">${followed ? '🔔 ติดตามอยู่' : '🔔 ติดตาม'}</button>
     <button class="btn btn-sm" onclick="openChapterListBookMenu(this, ${id})" title="คำสั่งอื่นของเรื่องนี้" aria-label="คำสั่งอื่นของเรื่องนี้">⋯ เพิ่มเติม</button>`;
 }
 

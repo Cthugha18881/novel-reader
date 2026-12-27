@@ -71,7 +71,7 @@ function savePlanCache(me) {
 }
 
 function getPlanTier() {
-  if (typeof isHostedConfigured !== 'function' || !isHostedConfigured()) return 'unlimited';
+  if (typeof isHostedConfigured !== 'function' || !isHostedConfigured() || HOSTED.personal) return 'unlimited';
   if (typeof isHostedSignedIn !== 'function' || !isHostedSignedIn()) return 'guest';
   const cache = readPlanCache();
   if (cache && Date.now() - (cache.at || 0) < PLAN_CACHE_MAX_AGE && PLAN_DEFAULTS[cache.plan] && cache.plan !== 'guest' && cache.plan !== 'unlimited' &&
@@ -84,6 +84,8 @@ function getEntitlements() {
   const cache = tier !== 'guest' && tier !== 'unlimited' ? readPlanCache() : null;
   const ent = resolveEntitlements(tier, cache?.plan === tier ? cache.features : null);
   if (cache?.plan === tier && cache.planName) ent.name = cache.planName;
+  // ใช้ส่วนตัว: เซิร์ฟเวอร์ยังตรวจสิทธิ์และพื้นที่ซิงก์เอง
+  if (tier === 'unlimited') ent.cloudSync = isHostedSignedIn();
   return { tier, ...ent };
 }
 

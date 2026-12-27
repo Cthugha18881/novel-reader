@@ -695,7 +695,7 @@ async function renderCloudSyncBox(refreshStatus = false) {
   box.hidden = false;
   const head = '<div class="plan-head"><b>☁️ ซิงก์หลายเครื่อง + สำรองบนคลาวด์</b></div>';
   if (!isHostedSignedIn()) {
-    box.innerHTML = `<div class="plan-card">${head}<div class="hint">อ่านต่อได้ทุกเครื่อง ชั้นหนังสือ ตอนที่แปล คลังศัพท์ คู่มือเรื่อง และบุ๊กมาร์กตรงกันทุกเครื่อง (แพ็กเกจ Plus ขึ้นไป) เข้าสู่ระบบก่อนเพื่อใช้งาน</div>
+    box.innerHTML = `<div class="plan-card">${head}<div class="hint">อ่านต่อได้ทุกเครื่อง ชั้นหนังสือ ตอนที่แปล คลังศัพท์ คู่มือเรื่อง และบุ๊กมาร์กตรงกันทุกเครื่อง เข้าสู่ระบบก่อนเพื่อใช้งาน</div>
       <div><button class="btn btn-sm btn-primary" onclick="openHostedSignIn()">เข้าสู่ระบบ</button></div></div>`;
     return;
   }

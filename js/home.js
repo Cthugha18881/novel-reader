@@ -381,7 +381,7 @@ function openHomeBookMenu(anchor, bookId) {
     { icon: '🔎', label: 'เช็กตอนใหม่', hint: 'ไม่ใช้โควตา AI', onSelect: () => checkNewChaptersForBook(bookId) },
     isBookFollowed(entry?.b)
       ? { icon: '🔕', label: 'เลิกติดตามตอนใหม่', onSelect: () => setBookFollow(bookId, false) }
-      : { icon: '🔔', label: 'ติดตามตอนใหม่อัตโนมัติ', hint: 'เช็กให้เองระหว่างเปิดแอพ · Pro ขึ้นไป', onSelect: () => setBookFollow(bookId, true) },
+      : { icon: '🔔', label: 'ติดตามตอนใหม่อัตโนมัติ', hint: 'เช็กให้เองระหว่างเปิดแอพ', onSelect: () => setBookFollow(bookId, true) },
     { icon: '🖼', label: hasCover ? 'เปลี่ยนภาพปก' : 'ใส่ภาพปก', onSelect: () => pickBookCover(bookId) },
     { icon: '🧹', label: 'ใช้ปกสีอัตโนมัติ', hint: 'ลบภาพปกที่ใส่ไว้', hidden: !hasCover, onSelect: () => removeBookCover(bookId) },
     { icon: '✎', label: 'แก้ชื่อเรื่อง', onSelect: () => renameBook(bookId) },
